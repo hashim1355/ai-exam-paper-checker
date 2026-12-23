@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+:root {
+  --navy: #1e3a8a;
+  --blue: #2563eb;
+}
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+}
+
+/* Signature Aceternity Dot-Grid Dropzone */
+.aceternity-dropzone {
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(#cbd5e1 1.2px, transparent 1.2px),
+    radial-gradient(ellipse at center, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.9));
+  background-size: 20px 20px, 100% 100%;
+  border: 2px dashed #94a3b8;
+  border-radius: 16px;
+  transition: all 0.22s ease;
+}
+
+.aceternity-dropzone:hover,
+.aceternity-dropzone.dragging {
+  border-color: #2563eb;
+  box-shadow: 0 14px 32px -4px rgba(37, 99, 235, 0.16);
+  transform: translateY(-2px);
+}
+
+/* Signature 3D Isometric Sliding Box Loader */
+.boxes-3d {
+  --size: 30px;
+  --duration: 800ms;
+  height: calc(var(--size) * 2);
+  width: calc(var(--size) * 3);
+  position: relative;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+  transform: rotateX(60deg) rotateZ(45deg) rotateY(0deg) translateZ(0px);
+}
+
+.boxes-3d .b-box {
+  width: var(--size);
+  height: var(--size);
+  top: 0;
+  left: 0;
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.boxes-3d .box-1 { transform: translate(100%, 0); animation: box1 var(--duration) linear infinite; }
+.boxes-3d .box-2 { transform: translate(0, 100%); animation: box2 var(--duration) linear infinite; }
+.boxes-3d .box-3 { transform: translate(100%, 100%); animation: box3 var(--duration) linear infinite; }
+.boxes-3d .box-4 { transform: translate(200%, 0); animation: box4 var(--duration) linear infinite; }
+
+.boxes-3d .face {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+}
+.boxes-3d .face-top { background: #3b82f6; transform: translateZ(var(--size)); border: 1px solid rgba(255,255,255,0.25); }
+.boxes-3d .face-front { background: #1d4ed8; transform-origin: 0 100%; transform: rotateX(-90deg); border: 1px solid rgba(255,255,255,0.15); }
+.boxes-3d .face-right { background: #2563eb; transform-origin: 100% 0; transform: rotateY(90deg); border: 1px solid rgba(255,255,255,0.15); }
+.boxes-3d .face-back { background: #1e3a8a; transform-origin: 0 0; transform: rotateX(90deg); border: 1px solid rgba(255,255,255,0.08); }
+
+@keyframes box1 { 0%, 50% { transform: translate(100%, 0); } 100% { transform: translate(200%, 0); } }
+@keyframes box2 { 0% { transform: translate(0, 100%); } 50% { transform: translate(0, 0); } 100% { transform: translate(100%, 0); } }
+@keyframes box3 { 0%, 50% { transform: translate(100%, 100%); } 100% { transform: translate(0, 100%); } }
+@keyframes box4 { 0% { transform: translate(200%, 0); } 50% { transform: translate(200%, 100%); } 100% { transform: translate(100%, 100%); } }
