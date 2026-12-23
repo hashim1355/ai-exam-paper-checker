@@ -127,7 +127,9 @@ export async function PATCH(req: Request) {
     }
     const targetId = String(body.userId || "");
     const status =
-      body.approval_status === "approved" || body.approval_status === "rejected"
+      body.approval_status === "approved" ||
+      body.approval_status === "rejected" ||
+      body.approval_status === "deactivated"
         ? body.approval_status
         : "pending";
 

@@ -54,11 +54,16 @@ export async function GET() {
     }
 
     // Determine approval status securely from auth app_metadata (Admins are always approved)
-    let approvalStatus: "approved" | "pending" | "rejected" = "approved";
+    let approvalStatus: "approved" | "pending" | "rejected" | "deactivated" = "approved";
     if (profile?.role !== "admin") {
       const metaStatus = (user.app_metadata as Record<string, unknown> | undefined)
         ?.approval_status;
-      if (metaStatus === "approved" || metaStatus === "rejected" || metaStatus === "pending") {
+      if (
+        metaStatus === "approved" ||
+        metaStatus === "rejected" ||
+        metaStatus === "deactivated" ||
+        metaStatus === "pending"
+      ) {
         approvalStatus = metaStatus;
       } else {
         approvalStatus = "pending";

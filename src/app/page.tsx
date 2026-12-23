@@ -56,7 +56,7 @@ export default function HomePage() {
   const [authChecking, setAuthChecking] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [approvalStatus, setApprovalStatus] = useState<
-    "approved" | "pending" | "rejected" | null
+    "approved" | "pending" | "rejected" | "deactivated" | null
   >(null);
   const [dbConfigured, setDbConfigured] = useState(false);
 
@@ -135,6 +135,24 @@ export default function HomePage() {
       .catch(() => {
         setAuthChecking(false);
       });
+
+    // Silent real-time approval / deactivation watcher every 5 seconds
+    const poll = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.configured && !d.user) {
+            router.replace("/login");
+            return;
+          }
+          if (d.profile) setProfile(d.profile);
+          if (d.approval_status) setApprovalStatus(d.approval_status);
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => clearInterval(poll);
   }, [router]);
 
   const handleSignOut = async () => {
@@ -542,7 +560,12 @@ export default function HomePage() {
     );
   }
 
-  if (profile && profile.role !== "admin" && approvalStatus === "rejected") {
+  if (
+    profile &&
+    profile.role !== "admin" &&
+    (approvalStatus === "rejected" || approvalStatus === "deactivated")
+  ) {
+    const isDeactivated = approvalStatus === "deactivated";
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md w-full bg-white border border-red-200 rounded-2xl p-7 text-center shadow-sm space-y-4">
@@ -550,16 +573,20 @@ export default function HomePage() {
             🚫
           </div>
           <h1 className="text-xl font-extrabold text-red-900">
-            Account Access Declined
+            {isDeactivated
+              ? "Account Deactivated by Admin"
+              : "Account Access Declined"}
           </h1>
           <p className="text-sm text-slate-600">
-            Your Instructor account ({profile.email}) was not approved by the Admin. Please contact your department administrator for access.
+            {isDeactivated
+              ? `Hello ${profile.full_name} (${profile.email}). Your Instructor account has been deactivated by the Admin. Please contact the Admin to reactivate your access.`
+              : `Your Instructor account (${profile.email}) was not approved by the Admin. Please contact your department administrator for access.`}
           </p>
           <button
             onClick={handleSignOut}
             className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
           >
-            Back to Login
+            Sign Out
           </button>
         </div>
       </div>

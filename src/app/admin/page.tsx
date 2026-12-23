@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,6 +17,8 @@ import {
   RefreshCw,
   LogOut,
   ClipboardCheck,
+  UserX,
+  Bell,
 } from "lucide-react";
 import { downloadExcelReport, downloadPdfReport } from "@/lib/export-utils";
 import { createClient } from "@/lib/supabase/client";
@@ -70,33 +72,106 @@ export default function AdminDashboardPage() {
   const [editMarks, setEditMarks] = useState(0);
   const [editApproved, setEditApproved] = useState(false);
   const [editRemarks, setEditRemarks] = useState("");
+
+  // Styled Confirmation Modals for Deactivate & Delete
+  const [deactivateTarget, setDeactivateTarget] = useState<UserProfile | null>(
+    null
+  );
+  const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+
   const [toast, setToast] = useState<string | null>(null);
+  const [liveAlert, setLiveAlert] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/admin/overview");
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Access denied");
-      setPapers(json.papers || []);
-      setUsers(json.users || []);
-      if (json.settings) setSettings(json.settings);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Track known user IDs to detect brand-new real-time Instructor requests
+  const knownUserIdsRef = useRef<Set<string> | null>(null);
 
-  useEffect(() => {
-    loadData();
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3200);
-  };
+  const fetchOverview = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const res = await fetch("/api/admin/overview", { cache: "no-store" });
+        const json = await res.json();
+        if (!res.ok) {
+          if (!silent) throw new Error(json.error || "Access denied");
+          return;
+        }
+
+        const incomingUsers: UserProfile[] = json.users || [];
+        if (knownUserIdsRef.current !== null) {
+          const newlyJoined = incomingUsers.filter(
+            (u) => !knownUserIdsRef.current!.has(u.id) && u.role !== "admin"
+          );
+          if (newlyJoined.length > 0) {
+            const first = newlyJoined[0];
+            setLiveAlert(
+              `New Instructor Request: ${first.full_name} (${first.email}) just created an account and is waiting for approval!`
+            );
+            setTimeout(() => setLiveAlert(null), 9000);
+          }
+        }
+        knownUserIdsRef.current = new Set(incomingUsers.map((u) => u.id));
+
+        setPapers(json.papers || []);
+        setUsers(incomingUsers);
+        if (!silent && json.settings) {
+          setSettings(json.settings);
+        }
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
+
+  // Initial load + Real-Time Live Sync (Supabase Realtime + 4s silent background sync)
+  useEffect(() => {
+    fetchOverview(false);
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchOverview(true);
+      }
+    }, 4000);
+
+    const sb = createClient();
+    const channel = sb
+      ? sb
+          .channel("admin-realtime-feed")
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "profiles" },
+            () => fetchOverview(true)
+          )
+          .on(
+            "postgres_changes",
+            { event: "*", schema: "public", table: "graded_papers" },
+            () => fetchOverview(true)
+          )
+          .subscribe()
+      : null;
+
+    return () => {
+      clearInterval(interval);
+      if (sb && channel) {
+        sb.removeChannel(channel);
+      }
+    };
+  }, [fetchOverview]);
 
   const handleSignOut = async () => {
     const sb = createClient();
@@ -117,43 +192,59 @@ export default function AdminDashboardPage() {
 
   const handleApproval = async (
     u: UserProfile,
-    status: "approved" | "rejected"
+    status: "approved" | "rejected" | "deactivated"
   ) => {
-    const res = await fetch("/api/admin/overview", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_approval",
-        userId: u.id,
-        approval_status: status,
-      }),
-    });
-    if (res.ok) {
-      setUsers((prev) =>
-        prev.map((x) => (x.id === u.id ? { ...x, approval_status: status } : x))
-      );
-      showToast(
-        status === "approved"
-          ? `✅ Approved ${u.full_name} — they can now check papers!`
-          : `❌ Rejected / Blocked ${u.full_name}`
-      );
-    } else {
-      showToast("❌ Action failed");
+    setActionBusy(true);
+    try {
+      const res = await fetch("/api/admin/overview", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_approval",
+          userId: u.id,
+          approval_status: status,
+        }),
+      });
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((x) =>
+            x.id === u.id ? { ...x, approval_status: status } : x
+          )
+        );
+        if (status === "approved") {
+          showToast(`✅ Approved ${u.full_name} — account is now active!`);
+        } else if (status === "deactivated") {
+          showToast(`🚫 Account deactivated for ${u.full_name}`);
+        } else {
+          showToast(`❌ Request rejected for ${u.full_name}`);
+        }
+      } else {
+        showToast("❌ Action failed");
+      }
+    } finally {
+      setActionBusy(false);
+      setDeactivateTarget(null);
     }
   };
 
-  const handleDeleteUser = async (u: UserProfile) => {
-    if (!confirm(`Permanently remove account for ${u.full_name} (${u.email})?`))
-      return;
-    const res = await fetch(`/api/admin/overview?userId=${u.id}`, {
-      method: "DELETE",
-    });
-    const json = await res.json();
-    if (res.ok) {
-      setUsers((prev) => prev.filter((x) => x.id !== u.id));
-      showToast(`🗑️ Removed ${u.full_name}`);
-    } else {
-      showToast(`❌ ${json.error || "Failed to delete user"}`);
+  const confirmDeleteUser = async () => {
+    if (!deleteTarget) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch(
+        `/api/admin/overview?userId=${deleteTarget.id}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json();
+      if (res.ok) {
+        setUsers((prev) => prev.filter((x) => x.id !== deleteTarget.id));
+        showToast(`🗑️ Removed ${deleteTarget.full_name}`);
+      } else {
+        showToast(`❌ ${json.error || "Failed to remove user"}`);
+      }
+    } finally {
+      setActionBusy(false);
+      setDeleteTarget(null);
     }
   };
 
@@ -285,17 +376,23 @@ export default function AdminDashboardPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-blue-900 text-white flex items-center justify-center shadow-xs">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-extrabold text-slate-900 text-base leading-tight">
-                Admin Dashboard
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="font-extrabold text-slate-900 text-base leading-tight">
+                  Admin Dashboard
+                </h1>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Live
+                </span>
+              </div>
               <p className="text-xs text-slate-500 hidden sm:block">
-                Approve Instructors • Override Marks • Global Policies • Reports
+                Real-Time Approvals • Deactivate Accounts • Override Marks
               </p>
             </div>
           </div>
@@ -309,7 +406,7 @@ export default function AdminDashboardPage() {
               Check Papers
             </Link>
             <button
-              onClick={loadData}
+              onClick={() => fetchOverview(true)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -356,6 +453,25 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
+        {/* Instant Real-Time Popup Notification for New Instructor Signups */}
+        {liveAlert && (
+          <div className="rounded-2xl bg-blue-900 text-white px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md animate-pulse">
+            <div className="flex items-center gap-2.5 text-sm font-semibold">
+              <Bell className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{liveAlert}</span>
+            </div>
+            <button
+              onClick={() => {
+                setTab("users");
+                setLiveAlert(null);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-white text-blue-900 text-xs font-extrabold hover:bg-blue-50"
+            >
+              View Now →
+            </button>
+          </div>
+        )}
+
         {/* Pending Approval Alert Banner */}
         {pendingUsersCount > 0 && (
           <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -393,9 +509,7 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-            <div className="text-xs text-slate-500">
-              Instructors / Pending
-            </div>
+            <div className="text-xs text-slate-500">Instructors / Pending</div>
             <div className="text-2xl font-black text-slate-900 mt-1">
               {users.length}{" "}
               {pendingUsersCount > 0 && (
@@ -534,7 +648,7 @@ export default function AdminDashboardPage() {
         {tab === "users" && (
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
             <p className="text-xs text-slate-500">
-              Approve or reject new Instructor accounts. Only <b>Approved</b> instructors and <b>Admins</b> can access the Paper Checker.
+              New Instructor requests appear here automatically in <b>real time</b> (no page refresh needed). You can Approve, Reject, or Deactivate any Instructor account at any time.
             </p>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full text-xs text-left">
@@ -543,8 +657,8 @@ export default function AdminDashboardPage() {
                     <th className="px-3 py-2.5">Name</th>
                     <th className="px-3 py-2.5">Email</th>
                     <th className="px-3 py-2.5">Role</th>
-                    <th className="px-3 py-2.5">Access Status</th>
-                    <th className="px-3 py-2.5">Admin Controls</th>
+                    <th className="px-3 py-2.5">Account Status</th>
+                    <th className="px-3 py-2.5">Admin Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -567,16 +681,20 @@ export default function AdminDashboardPage() {
                       </td>
                       <td className="px-3 py-2.5">
                         {u.approval_status === "approved" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                            <CheckCircle2 className="w-3 h-3" /> Approved
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                            <CheckCircle2 className="w-3 h-3" /> Active
+                          </span>
+                        ) : u.approval_status === "deactivated" ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-800 font-bold">
+                            <UserX className="w-3 h-3" /> Deactivated
                           </span>
                         ) : u.approval_status === "rejected" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 font-bold">
                             <XCircle className="w-3 h-3" /> Rejected
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
-                            <Clock className="w-3 h-3" /> Pending Approval
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
+                            <Clock className="w-3 h-3" /> Pending Request
                           </span>
                         )}
                       </td>
@@ -587,26 +705,47 @@ export default function AdminDashboardPage() {
                           </span>
                         ) : (
                           <>
-                            {u.approval_status !== "approved" && (
+                            {u.approval_status === "pending" && (
+                              <>
+                                <button
+                                  onClick={() => handleApproval(u, "approved")}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                                >
+                                  ✅ Approve
+                                </button>
+                                <button
+                                  onClick={() => handleApproval(u, "rejected")}
+                                  className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100"
+                                >
+                                  ❌ Reject
+                                </button>
+                              </>
+                            )}
+
+                            {u.approval_status === "approved" && (
+                              <button
+                                onClick={() => setDeactivateTarget(u)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700 transition"
+                              >
+                                <UserX className="w-3.5 h-3.5" />
+                                Deactivate Account
+                              </button>
+                            )}
+
+                            {(u.approval_status === "deactivated" ||
+                              u.approval_status === "rejected") && (
                               <button
                                 onClick={() => handleApproval(u, "approved")}
                                 className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
                               >
-                                ✅ Approve
+                                ✅ Activate Account
                               </button>
                             )}
-                            {u.approval_status !== "rejected" && (
-                              <button
-                                onClick={() => handleApproval(u, "rejected")}
-                                className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 border border-red-200 font-semibold hover:bg-red-100"
-                              >
-                                ❌ Reject
-                              </button>
-                            )}
+
                             <button
-                              onClick={() => handleDeleteUser(u)}
+                              onClick={() => setDeleteTarget(u)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
-                              title="Remove instructor"
+                              title="Permanently delete account"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -693,6 +832,86 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </main>
+
+      {/* Deactivate Account Confirmation Modal ("Do you want to deactivate this person?") */}
+      {deactivateTarget && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                <UserX className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-slate-900 text-base">
+                  Deactivate Instructor Account
+                </h3>
+                <p className="text-xs text-slate-500">Confirmation Required</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-700 leading-relaxed">
+              Do you want to deactivate this person —{" "}
+              <b>{deactivateTarget.full_name}</b> ({deactivateTarget.email})?
+              <br />
+              <span className="text-xs text-slate-500">
+                Their account will be immediately deactivated and they will not be able to check papers until reactivated.
+              </span>
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setDeactivateTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => handleApproval(deactivateTarget, "deactivated")}
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold hover:bg-red-700 disabled:opacity-60"
+              >
+                {actionBusy ? "Deactivating..." : "Yes, Deactivate Account"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Delete User Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200">
+            <h3 className="font-extrabold text-slate-900 text-base">
+              Permanently Remove Account?
+            </h3>
+            <p className="text-sm text-slate-600">
+              Do you want to permanently delete{" "}
+              <b>{deleteTarget.full_name}</b> ({deleteTarget.email}) from the system?
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={confirmDeleteUser}
+                className="px-4 py-2 rounded-xl bg-red-700 text-white text-sm font-bold hover:bg-red-800 disabled:opacity-60"
+              >
+                {actionBusy ? "Removing..." : "Yes, Remove Permanently"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Edit / Approve Paper Modal */}
       {editingPaper && (

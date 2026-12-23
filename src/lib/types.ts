@@ -119,6 +119,6 @@ export interface UserProfile {
   email: string;
   full_name: string;
   role: "admin" | "teacher";
-  approval_status?: "approved" | "pending" | "rejected";
+  approval_status?: "approved" | "pending" | "rejected" | "deactivated";
   created_at: string;
 }
