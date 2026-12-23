@@ -23,6 +23,8 @@ import {
 import { AceternityDropzone } from "@/components/AceternityDropzone";
 import { BoxLoader3D } from "@/components/BoxLoader3D";
 import { BullseyeToggle } from "@/components/BullseyeToggle";
+import { MathFormula } from "@/components/MathFormula";
+import { CameraCapture } from "@/components/CameraCapture";
 import {
   ingestFilesInBrowser,
   runWithConcurrency,
@@ -64,7 +66,7 @@ export default function HomePage() {
   const [mathSolverMode, setMathSolverMode] = useState(true);
 
   // Step 1: Question Paper state
-  const [qTab, setQTab] = useState<"upload" | "text">("upload");
+  const [qTab, setQTab] = useState<"upload" | "camera" | "text">("upload");
   const [qFiles, setQFiles] = useState<File[]>([]);
   const [qText, setQText] = useState("");
   const [desiredTotalInput, setDesiredTotalInput] = useState("");
@@ -77,7 +79,7 @@ export default function HomePage() {
 
   // Step 2: Student Papers state
   const [submissionMode, setSubmissionMode] = useState<"single" | "batch">("single");
-  const [sTab, setSTab] = useState<"upload" | "text">("upload");
+  const [sTab, setSTab] = useState<"upload" | "camera" | "text">("upload");
   const [sFiles, setSFiles] = useState<File[]>([]);
   const [sText, setSText] = useState("");
 
@@ -697,6 +699,15 @@ export default function HomePage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setQTab("camera")}
+                  className={`px-3 py-1.5 rounded-lg transition ${
+                    qTab === "camera" ? "bg-white text-blue-900 shadow-xs" : "text-slate-600"
+                  }`}
+                >
+                  📷 Camera
+                </button>
+                <button
+                  type="button"
                   onClick={() => setQTab("text")}
                   className={`px-3 py-1.5 rounded-lg transition ${
                     qTab === "text" ? "bg-white text-blue-900 shadow-xs" : "text-slate-600"
@@ -714,6 +725,16 @@ export default function HomePage() {
                 files={qFiles}
                 onFilesChange={setQFiles}
               />
+            ) : qTab === "camera" ? (
+              <div className="space-y-2">
+                <CameraCapture
+                  label="Capture Question Paper Photo"
+                  onCapture={(file) => {
+                    setQFiles((prev) => [...prev, file]);
+                    setQTab("upload");
+                  }}
+                />
+              </div>
             ) : (
               <textarea
                 rows={5}
@@ -851,6 +872,20 @@ export default function HomePage() {
                           <div className="text-xs text-slate-500 mt-0.5">
                             Key points: {q.key_concepts?.join(", ") || "Conceptual"}
                           </div>
+                          {q.latex_formulas && q.latex_formulas.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-blue-900 bg-blue-50/70 px-2.5 py-1 rounded-lg">
+                              <span className="font-semibold">Formulas:</span>
+                              {q.latex_formulas.map((f, fIdx) => (
+                                <MathFormula key={fIdx} tex={f} />
+                              ))}
+                            </div>
+                          )}
+                          {q.diagram_rubric?.requires_diagram && (
+                            <div className="mt-1 text-xs text-purple-800">
+                              🎨 <b>Diagram Required ({q.diagram_rubric.diagram_marks}m):</b>{" "}
+                              {q.diagram_rubric.required_elements?.join(", ")}
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-xs text-slate-500 font-medium">Marks:</span>
@@ -936,6 +971,15 @@ export default function HomePage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setSTab("camera")}
+                    className={`px-3 py-1.5 rounded-lg transition ${
+                      sTab === "camera" ? "bg-white text-blue-900 shadow-xs" : "text-slate-600"
+                    }`}
+                  >
+                    📷 Camera
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setSTab("text")}
                     className={`px-3 py-1.5 rounded-lg transition ${
                       sTab === "text" ? "bg-white text-blue-900 shadow-xs" : "text-slate-600"
@@ -951,6 +995,14 @@ export default function HomePage() {
                     sublabel="PDF, PNG, JPG supported (auto-compressed for fast grading)"
                     files={sFiles}
                     onFilesChange={setSFiles}
+                  />
+                ) : sTab === "camera" ? (
+                  <CameraCapture
+                    label="Capture Student Answer Sheet Photo"
+                    onCapture={(file) => {
+                      setSFiles((prev) => [...prev, file]);
+                      setSTab("upload");
+                    }}
                   />
                 ) : (
                   <textarea
@@ -1253,12 +1305,92 @@ export default function HomePage() {
                     <span className="ml-2 text-sm font-bold text-slate-600">
                       ({activeResult.percentage}%)
                     </span>
+                    {activeResult.total_penalty_deducted > 0 && (
+                      <div className="text-xs font-bold text-red-600">
+                        Negative Marking Penalty: -{activeResult.total_penalty_deducted.toFixed(2)} Marks
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <div className="rounded-xl bg-blue-50 border border-blue-100 p-3.5 text-sm text-slate-800">
                   <b>Overall Feedback:</b> {activeResult.overall_feedback}
                 </div>
+
+                {/* MCQ Performance Summary Card & Table */}
+                {activeResult.mcq_summary && activeResult.mcq_summary.total_mcqs > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-bold text-slate-900">
+                        ⭕ Multiple-Choice (MCQ) Performance Summary
+                      </h4>
+                      <div className="flex flex-wrap gap-2 text-xs font-bold">
+                        <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-700">
+                          Total: {activeResult.mcq_summary.total_mcqs}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                          Correct: {activeResult.mcq_summary.correct}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800">
+                          Incorrect: {activeResult.mcq_summary.incorrect}
+                        </span>
+                        {activeResult.mcq_summary.penalty_deducted > 0 && (
+                          <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">
+                            Penalty: -{activeResult.mcq_summary.penalty_deducted.toFixed(2)}
+                          </span>
+                        )}
+                        <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-900">
+                          Accuracy: {activeResult.mcq_summary.accuracy_pct}%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-100 text-slate-700 font-bold">
+                          <tr>
+                            <th className="px-3 py-2">Q#</th>
+                            <th className="px-3 py-2">Student Choice</th>
+                            <th className="px-3 py-2">Correct Answer</th>
+                            <th className="px-3 py-2">Marks</th>
+                            <th className="px-3 py-2">Penalty</th>
+                            <th className="px-3 py-2">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {activeResult.per_question_results
+                            .filter((q) => q.is_mcq)
+                            .map((q, idx) => (
+                              <tr key={idx}>
+                                <td className="px-3 py-2 font-bold">{q.q_num}</td>
+                                <td className="px-3 py-2 font-semibold">
+                                  {q.student_chosen_option || "None"}
+                                </td>
+                                <td className="px-3 py-2 font-semibold text-emerald-700">
+                                  {q.correct_option || "-"}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {q.marks_obtained}/{q.max_marks}
+                                </td>
+                                <td className="px-3 py-2 text-red-600 font-semibold">
+                                  {q.penalty_deducted > 0
+                                    ? `-${q.penalty_deducted.toFixed(2)}`
+                                    : "0.00"}
+                                </td>
+                                <td className="px-3 py-2 font-bold">
+                                  {q.status === "Correct"
+                                    ? "✅ Correct"
+                                    : q.status === "Incorrect"
+                                    ? "❌ Incorrect"
+                                    : "⚪ Unattempted"}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
 
                 {/* Highlighted Mistakes Card */}
                 {activeResult.all_mistakes_list.length > 0 ? (
@@ -1301,6 +1433,11 @@ export default function HomePage() {
                           >
                             {q.status}
                           </span>
+                          {q.penalty_deducted > 0 && (
+                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">
+                              -{q.penalty_deducted.toFixed(2)} Penalty
+                            </span>
+                          )}
                           <span className="text-xs text-slate-500">Override:</span>
                           <input
                             type="number"
@@ -1352,6 +1489,105 @@ export default function HomePage() {
                           )}
                         </div>
                       </div>
+
+                      {/* Step-by-Step LaTeX Math Verification Card */}
+                      {q.step_by_step_math && q.step_by_step_math.length > 0 && (
+                        <div className="rounded-xl bg-blue-50/50 border border-blue-100 p-3.5 space-y-2">
+                          <div className="text-xs font-bold text-blue-950">
+                            🧮 Step-by-Step LaTeX Mathematical Verification
+                          </div>
+                          <div className="space-y-2">
+                            {q.step_by_step_math.map((stItem, sIdx) => (
+                              <div
+                                key={sIdx}
+                                className="bg-white border-l-4 border-blue-600 rounded-lg px-3 py-2 text-xs shadow-2xs"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-800">
+                                    Step {sIdx + 1}
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${
+                                      stItem.is_correct
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-red-100 text-red-800"
+                                    }`}
+                                  >
+                                    {stItem.is_correct ? "✅ Valid Step" : "❌ Inaccurate Step"}
+                                  </span>
+                                </div>
+                                <div className="py-1 text-slate-900">
+                                  <MathFormula tex={stItem.step} block />
+                                </div>
+                                {stItem.comment && (
+                                  <div className="text-slate-500 italic">
+                                    💬 {stItem.comment}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Visual Diagram / Circuit / Graph Analysis Card */}
+                      {q.diagram_analysis &&
+                        (q.diagram_analysis.has_diagram ||
+                          q.diagram_analysis.recognized_elements?.length > 0 ||
+                          q.diagram_analysis.missing_or_incorrect_elements?.length > 0) && (
+                          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="font-bold text-blue-950">
+                                🎨 Visual Diagram / Circuit / Graph Analysis
+                              </div>
+                              {q.diagram_analysis.diagram_max > 0 && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 font-bold">
+                                  Diagram Score: {q.diagram_analysis.diagram_score} /{" "}
+                                  {q.diagram_analysis.diagram_max}
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div className="bg-white rounded-lg p-2.5 border border-slate-200">
+                                <div className="font-bold text-emerald-800 mb-1">
+                                  🟢 Recognized Elements / Labels
+                                </div>
+                                {q.diagram_analysis.recognized_elements?.length > 0 ? (
+                                  <ul className="space-y-1 text-emerald-900">
+                                    {q.diagram_analysis.recognized_elements.map((el, i) => (
+                                      <li key={i}>✓ {el}</li>
+                                    ))}
+                                  </ul>
+                                ) : (
+                                  <div className="text-slate-400">None recognized.</div>
+                                )}
+                              </div>
+                              <div className="bg-white rounded-lg p-2.5 border border-slate-200">
+                                <div className="font-bold text-red-800 mb-1">
+                                  🔴 Missing / Incorrect Elements
+                                </div>
+                                {q.diagram_analysis.missing_or_incorrect_elements?.length > 0 ? (
+                                  <ul className="space-y-1 text-red-900">
+                                    {q.diagram_analysis.missing_or_incorrect_elements.map(
+                                      (el, i) => (
+                                        <li key={i}>✗ {el}</li>
+                                      )
+                                    )}
+                                  </ul>
+                                ) : (
+                                  <div className="text-emerald-700">
+                                    All required diagram elements present!
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            {q.diagram_analysis.comment && (
+                              <div className="text-slate-600">
+                                📌 <b>Diagram Notes:</b> {q.diagram_analysis.comment}
+                              </div>
+                            )}
+                          </div>
+                        )}
                     </div>
                   ))}
                 </div>
