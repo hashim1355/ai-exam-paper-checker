@@ -118,22 +118,6 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  if (body.action === "update_user_role") {
-    const targetId = String(body.userId || "");
-    const newRole = body.role === "admin" ? "admin" : "teacher";
-    const { error } = await admin
-      .from("profiles")
-      .update({ role: newRole })
-      .eq("id", targetId);
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    if (newRole === "admin" && serviceAdmin) {
-      await serviceAdmin.auth.admin.updateUserById(targetId, {
-        app_metadata: { approval_status: "approved" },
-      });
-    }
-    return NextResponse.json({ ok: true });
-  }
-
   if (body.action === "update_approval") {
     if (!serviceAdmin) {
       return NextResponse.json(

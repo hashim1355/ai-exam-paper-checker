@@ -142,36 +142,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleToggleRole = async (u: UserProfile) => {
-    const newRole = u.role === "admin" ? "teacher" : "admin";
-    const res = await fetch("/api/admin/overview", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_user_role",
-        userId: u.id,
-        role: newRole,
-      }),
-    });
-    if (res.ok) {
-      setUsers((prev) =>
-        prev.map((x) =>
-          x.id === u.id
-            ? {
-                ...x,
-                role: newRole,
-                approval_status:
-                  newRole === "admin" ? "approved" : x.approval_status,
-              }
-            : x
-        )
-      );
-      showToast(
-        `Updated ${u.email} to ${newRole === "admin" ? "Admin" : "Instructor"}`
-      );
-    }
-  };
-
   const handleDeleteUser = async (u: UserProfile) => {
     if (!confirm(`Permanently remove account for ${u.full_name} (${u.email})?`))
       return;
@@ -347,10 +317,12 @@ export default function AdminDashboardPage() {
             </button>
             <button
               onClick={() => downloadExcelReport(toExportFormat(filteredPapers))}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+              disabled={filteredPapers.length === 0}
+              title="Download Master Excel Gradebook of all checked papers"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Excel
+              Export All Excel
             </button>
             <button
               onClick={() =>
@@ -359,10 +331,12 @@ export default function AdminDashboardPage() {
                   "Admin Master Gradebook Report"
                 )
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-900 text-white text-xs font-semibold hover:bg-blue-800"
+              disabled={filteredPapers.length === 0}
+              title="Download Master PDF Report of all checked papers"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-900 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
-              PDF
+              Export All PDF
             </button>
             <button
               onClick={handleSignOut}
@@ -607,7 +581,11 @@ export default function AdminDashboardPage() {
                         )}
                       </td>
                       <td className="px-3 py-2.5 flex flex-wrap items-center gap-1.5">
-                        {u.role !== "admin" && (
+                        {u.role === "admin" ? (
+                          <span className="text-xs font-semibold text-blue-900 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-100">
+                            🛡️ Super Admin
+                          </span>
+                        ) : (
                           <>
                             {u.approval_status !== "approved" && (
                               <button
@@ -625,24 +603,14 @@ export default function AdminDashboardPage() {
                                 ❌ Reject
                               </button>
                             )}
+                            <button
+                              onClick={() => handleDeleteUser(u)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                              title="Remove instructor"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </>
-                        )}
-                        <button
-                          onClick={() => handleToggleRole(u)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-semibold hover:bg-slate-50"
-                        >
-                          {u.role === "admin"
-                            ? "Set as Instructor"
-                            : "Promote to Admin"}
-                        </button>
-                        {u.role !== "admin" && (
-                          <button
-                            onClick={() => handleDeleteUser(u)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
-                            title="Remove user"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
                         )}
                       </td>
                     </tr>

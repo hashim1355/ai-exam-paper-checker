@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   GraduationCap,
-  ShieldCheck,
   LogIn,
   LogOut,
   Sparkles,
@@ -587,19 +586,11 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {profile?.role === "admin" && (
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-900 text-white text-sm font-semibold hover:bg-blue-800 transition shadow-xs"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Admin Dashboard
-              </Link>
-            )}
             {profile ? (
               <div className="flex items-center gap-2">
-                <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
-                  {profile.full_name} ({profile.role === "admin" ? "Admin" : "Instructor"})
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-100 text-blue-900 text-xs font-bold">
+                  {profile.role === "admin" ? "🛡️" : "👤"} {profile.full_name} (
+                  {profile.role === "admin" ? "Admin" : "Instructor"})
                 </span>
                 <button
                   onClick={handleSignOut}
@@ -615,7 +606,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 transition"
               >
                 <LogIn className="w-4 h-4" />
-                {dbConfigured ? "Admin / Instructor Login" : "Sign In"}
+                {dbConfigured ? "Sign In" : "Sign In"}
               </Link>
             )}
           </div>

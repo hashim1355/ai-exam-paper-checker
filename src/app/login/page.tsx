@@ -72,7 +72,7 @@ export default function LoginPage() {
         <div className="flex items-center justify-center">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900 bg-blue-50 px-3 py-1 rounded-full border border-blue-100">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Admin &amp; Instructor Portal
+            {mode === "signin" ? "Portal Sign In" : "Instructor Registration"}
           </span>
         </div>
 
