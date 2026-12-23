@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   GraduationCap,
   ShieldCheck,
@@ -51,8 +52,13 @@ function computeGrade(pct: number): string {
 }
 
 export default function HomePage() {
+  const router = useRouter();
   // Auth & Profile state
+  const [authChecking, setAuthChecking] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [approvalStatus, setApprovalStatus] = useState<
+    "approved" | "pending" | "rejected" | null
+  >(null);
   const [dbConfigured, setDbConfigured] = useState(false);
 
   // Sidebar grading settings (API key is 100% server-side & hidden!)
@@ -109,7 +115,12 @@ export default function HomePage() {
       .then((r) => r.json())
       .then((d) => {
         setDbConfigured(Boolean(d.configured));
+        if (d.configured && !d.user) {
+          router.replace("/login");
+          return;
+        }
         if (d.profile) setProfile(d.profile);
+        if (d.approval_status) setApprovalStatus(d.approval_status);
         if (d.settings) {
           if (d.settings.default_strictness) setStrictness(d.settings.default_strictness);
           if (d.settings.default_pass_percentage)
@@ -120,14 +131,19 @@ export default function HomePage() {
             setPenaltyValue(Number(d.settings.default_penalty));
           if (d.settings.default_model) setModelName(d.settings.default_model);
         }
+        setAuthChecking(false);
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        setAuthChecking(false);
+      });
+  }, [router]);
 
   const handleSignOut = async () => {
     const sb = createClient();
     if (sb) await sb.auth.signOut();
     setProfile(null);
+    router.push("/login");
+    router.refresh();
   };
 
   // STEP 1: Analyze Question Paper
@@ -487,6 +503,70 @@ export default function HomePage() {
 
   const activeResult = results[selectedStudentIdx] || null;
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600 font-semibold text-sm">
+        Checking account session...
+      </div>
+    );
+  }
+
+  if (profile && profile.role !== "admin" && approvalStatus === "pending") {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full bg-white border border-amber-200 rounded-2xl p-7 text-center shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto text-2xl">
+            ⏳
+          </div>
+          <h1 className="text-xl font-extrabold text-slate-900">
+            Waiting for Admin Approval
+          </h1>
+          <p className="text-sm text-slate-600">
+            Hello <b>{profile.full_name}</b> ({profile.email}). Your Instructor account request has been sent to the Admin. Once approved, you will be able to access the AI Exam Paper Checker.
+          </p>
+          <div className="flex justify-center gap-3 pt-2">
+            <button
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-xl bg-blue-900 text-white text-xs font-bold hover:bg-blue-800"
+            >
+              🔄 Check Approval Status
+            </button>
+            <button
+              onClick={handleSignOut}
+              className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (profile && profile.role !== "admin" && approvalStatus === "rejected") {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md w-full bg-white border border-red-200 rounded-2xl p-7 text-center shadow-sm space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-700 flex items-center justify-center mx-auto text-2xl">
+            🚫
+          </div>
+          <h1 className="text-xl font-extrabold text-red-900">
+            Account Access Declined
+          </h1>
+          <p className="text-sm text-slate-600">
+            Your Instructor account ({profile.email}) was not approved by the Admin. Please contact your department administrator for access.
+          </p>
+          <button
+            onClick={handleSignOut}
+            className="px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+          >
+            Back to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
       {/* Top Navbar */}
@@ -519,7 +599,7 @@ export default function HomePage() {
             {profile ? (
               <div className="flex items-center gap-2">
                 <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
-                  {profile.full_name} ({profile.role})
+                  {profile.full_name} ({profile.role === "admin" ? "Admin" : "Instructor"})
                 </span>
                 <button
                   onClick={handleSignOut}
@@ -535,7 +615,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-sm font-semibold hover:bg-slate-50 transition"
               >
                 <LogIn className="w-4 h-4" />
-                {dbConfigured ? "Admin / Teacher Login" : "Sign In"}
+                {dbConfigured ? "Admin / Instructor Login" : "Sign In"}
               </Link>
             )}
           </div>
